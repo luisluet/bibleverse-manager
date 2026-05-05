@@ -1,4 +1,4 @@
-import {App, Editor, MarkdownView, Modal, Notice, Plugin, PluginSettingTab, Setting} from 'obsidian';
+import {App, Editor, MarkdownView, Modal, Notice, Plugin, parseYaml, PluginSettingTab, Setting} from 'obsidian';
 import {DEFAULT_SETTINGS, BibleVerseManagerSettings, BibleVerseManagerSettingTab} from "./settings";
 import * as fs from 'fs';
 import * as path from 'path';
@@ -104,78 +104,21 @@ function buildFrontmatter(template: string, vars: Record<string, any>): string {
   return result;
 }
 
-function parseYamlBlockScalar(lines: string[], startIndex: number): { value: string; nextIndex: number } {
-  const blockLines: string[] = [];
-  let currentIndex = startIndex;
-
-  while (currentIndex < lines.length) {
-    const line = lines[currentIndex];
-    if (line.trim() === "") {
-      blockLines.push("");
-      currentIndex++;
-      continue;
-    }
-
-    if (/^[ \t]/.test(line)) {
-      blockLines.push(line);
-      currentIndex++;
-      continue;
-    }
-
-    break;
-  }
-
-  let minimumIndent = Number.POSITIVE_INFINITY;
-  for (const line of blockLines) {
-    if (!line.trim()) continue;
-    const leadingWhitespace = line.match(/^[ \t]*/)?.[0].length ?? 0;
-    minimumIndent = Math.min(minimumIndent, leadingWhitespace);
-  }
-
-  if (!Number.isFinite(minimumIndent)) {
-    minimumIndent = 0;
-  }
-
-  const value = blockLines
-    .map((line) => {
-      if (!line.trim()) return "";
-      return line.slice(minimumIndent);
-    })
-    .join("\n")
-    .replace(/\n+$/, "");
-
-  return { value, nextIndex: currentIndex };
-}
-
 function parseFrontmatter(content: string): Record<string, any> {
-  const frontmatterMatch = content.match(/^---\n([\s\S]*?)\n---\n/);
+  const frontmatterMatch = content.match(/^---\n([\s\S]*?)\n---(?:\n|$)/);
   if (!frontmatterMatch) return {};
-  
-  const frontmatterText = frontmatterMatch[1];
-  const result: Record<string, any> = {};
-  
-  const lines = frontmatterText?.split('\n') ?? [];
-  for (let index = 0; index < lines.length; index++) {
-    const line = lines[index];
-    const colonIndex = line.indexOf(':');
-    if (colonIndex === -1) continue;
+  const frontmatterText = frontmatterMatch[1] ?? '';
 
-    const key = line.slice(0, colonIndex).trim();
-    const rawValue = line.slice(colonIndex + 1).trim();
-
-    if (!key) continue;
-
-    if (rawValue === '|' || rawValue === '|-' || rawValue === '|+' || rawValue === '>' || rawValue === '>-' || rawValue === '>+') {
-      const { value, nextIndex } = parseYamlBlockScalar(lines, index + 1);
-      result[key] = value;
-      index = nextIndex - 1;
-      continue;
+  try {
+    const parsed = parseYaml(frontmatterText);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, any>;
     }
-
-    result[key] = rawValue;
+  } catch (error) {
+    console.error('Bible Verse Plugin: YAML parse error', error);
   }
-  
-  return result;
+
+  return {};
 }
 
 function buildExportBasename(frontmatter: Record<string, any>, filename: string): string {
