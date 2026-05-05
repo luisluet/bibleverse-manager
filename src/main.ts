@@ -279,6 +279,13 @@ class BibleVerseManager extends Plugin {
       callback: () => this.showExportDialog(),
     });
 
+    // Command: Export translations from all files
+    this.addCommand({
+      id: "export-all-translations",
+      name: "Export all translations",
+      callback: () => this.runExportAll(),
+    });
+
     // Track modifications in fetchFolder (or versesFolder)
     this.registerEvent(
       this.app.vault.on("modify", (file) => {
@@ -383,30 +390,56 @@ class BibleVerseManager extends Plugin {
     const log = await this.loadLog();
     const changed = Object.keys(log);
 
-    new ExportModal(this.app, changed, () => this.runExport(changed)).open();
+    new ExportModal(this.app, changed, () => this.runExportChanged(changed)).open();
   }
 
-  async runExport(changedPaths: string[]): Promise<void> {
-    const exportDir = this.settings.exportPath;
-
-    if (!fs.existsSync(exportDir)) {
-      fs.mkdirSync(exportDir, { recursive: true });
+  async runExportAll(): Promise<void> {
+    if (!this.settings.exportPath) {
+      new Notice("Please set the LaTeX export path in settings first.");
+      return;
     }
+
+    const toExport = this.getAllFilesToExport();
+    await this.exportFiles(toExport);
+  }
+
+  async runExportChanged(changedPaths: string[]): Promise<void> {
+    const allFiles = this.getAllFilesToExport();
 
     // Resolve absolute vault path
     const vaultPath = this.app.vault.adapter.basePath;
-    const scanFolder =
-      this.settings.fetchFolder || this.settings.versesFolder;
-    const scanPath = path.join(vaultPath, scanFolder);
-
-    // Get all .md files recursively
-    const allFiles = getAllMarkdownFiles(scanPath);
 
     // Filter to only changed files
     const changedAbsolute = new Set(
       changedPaths.map((p: string) => path.join(vaultPath, p))
     );
     const toExport = allFiles.filter((f) => changedAbsolute.has(f));
+
+    await this.exportFiles(toExport);
+  }
+
+  getAllFilesToExport(): string[] {
+    // Resolve absolute vault path
+    const vaultPath = this.app.vault.adapter.basePath;
+    const scanFolder =
+      this.settings.fetchFolder || this.settings.versesFolder;
+    const scanPath = path.join(vaultPath, scanFolder);
+
+    if (!fs.existsSync(scanPath)) {
+      new Notice(`Scan folder not found: ${scanFolder}`);
+      return [];
+    }
+
+    // Get all .md files recursively
+    return getAllMarkdownFiles(scanPath);
+  }
+
+  async exportFiles(toExport: string[]): Promise<void> {
+    const exportDir = this.settings.exportPath;
+
+    if (!fs.existsSync(exportDir)) {
+      fs.mkdirSync(exportDir, { recursive: true });
+    }
 
     let exported = 0;
     for (const filePath of toExport) {
