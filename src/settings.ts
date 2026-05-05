@@ -20,7 +20,7 @@ kanon_nr: {kanon_nr}
 chapter: {chapter}
 verse: {verse}
 logos: "{logos_url}"
-trans_de: ""
+trans_de: |-
 ---`,
 };
 
