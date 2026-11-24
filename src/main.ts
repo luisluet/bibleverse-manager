@@ -106,7 +106,7 @@ function buildOverviewReference(book: string, range: OverviewRange): string {
     const verseRange = verseEnd !== range.verseStart
       ? `-${verseEnd}`
       : "";
-    return `${book} ${range.chapterStart},${range.verseStart}${verseRange}`;
+    return `${book} ${range.chapterStart}:${range.verseStart}${verseRange}`;
   }
   if (range.chapterStart !== range.chapterEnd) {
     return `${book} ${range.chapterStart}-${range.chapterEnd}`;
@@ -327,7 +327,7 @@ class BibleVerseManager extends Plugin {
         new InputModal(
           this.app,
           "Create Bible chapter overview",
-          "e.g. Deut 20,14-18 or Deut 1-3",
+          "e.g. Deut 20:14-18 or Deut 1-3",
           (input) => this.createChapterOverview(input)
         ).open(),
     });
@@ -461,16 +461,16 @@ class BibleVerseManager extends Plugin {
   }
 
   async createChapterOverview(input: string): Promise<void> {
-    const match = input.trim().match(/^(\S+)\s+(\d+)(?:-(\d+)|,(\d+)(?:-(\d+))?)?$/);
+    const match = input.trim().match(/^(\S+)\s+(\d+)(?:-(\d+)|:(\d+)(?:-(\d+))?)?$/);
     if (!match) {
-      new Notice("Use a reference such as Deut 20, Deut 20,14-18, or Deut 1-3.");
+      new Notice("Use a reference such as Deut 20, Deut 20:14-18, or Deut 1-3.");
       return;
     }
 
     const book = match[1];
     const chapterStartText = match[2];
     if (!book || !chapterStartText) {
-      new Notice("Use a reference such as Deut 20, Deut 20,14-18, or Deut 1-3.");
+      new Notice("Use a reference such as Deut 20, Deut 20:14-18, or Deut 1-3.");
       return;
     }
 

@@ -16,7 +16,7 @@ enabled for that list to render.
 Use **Create Bible chapter overview** with a reference such as `Deut 20` to
 create a chapter overview manually. The overview is saved alongside the verse
 notes as `Deut_20.md`, with the alias `Deut 20`. The command also accepts
-verse ranges such as `Deut 20,14-18` (saved as `Deut_20_14-18.md`) and chapter
+verse ranges such as `Deut 20:14-18` (saved as `Deut_20_14-18.md`) and chapter
 ranges such as `Deut 1-3` (saved as `Deut_1-3.md`).
 
 Overview notes use a separate template in settings and embed a matching view
@@ -46,7 +46,7 @@ creates two files, `gen1_1_de.tex` and `gen1_1_lu17.tex`.
 ### Export original-language files
 **Export Original Language Files** exports non-empty properties whose names
 start with `original_` as `.tex` files to the configured LaTeX export folder.
-For example, `original_mt` on `Deut 20,14` creates `deut20_14_mt.tex`.
+For example, `original_mt` on `Deut 20:14` creates `deut20_14_mt.tex`.
 It scans the same folder configured for translation exports and does not clear
 the translation change log.
 
