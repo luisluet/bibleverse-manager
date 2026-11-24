@@ -1,5 +1,10 @@
 import {App, Editor, MarkdownView, Modal, Notice, Plugin, parseYaml, stringifyYaml, PluginSettingTab, Setting, TFile} from 'obsidian';
-import {DEFAULT_SETTINGS, BibleVerseManagerSettings, BibleVerseManagerSettingTab} from "./settings";
+import {
+  DEFAULT_SETTINGS,
+  BibleVerseManagerSettings,
+  BibleVerseManagerSettingTab,
+  VERSE_BACKLINKS_SECTION,
+} from "./settings";
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -7,6 +12,13 @@ interface CanonEntry {
   nr: number;
   testament: string;
   logos: string;
+}
+
+interface OverviewRange {
+  chapterStart: number;
+  chapterEnd: number;
+  verseStart?: number;
+  verseEnd?: number;
 }
 
 const CANON: Record<string, CanonEntry> = {
@@ -87,6 +99,34 @@ const CANON: Record<string, CanonEntry> = {
   Jude:     { nr: 72, testament: "NT", logos: "Jude" },
   Rev:      { nr: 73, testament: "NT", logos: "Rev" },
 };
+
+function buildOverviewReference(book: string, range: OverviewRange): string {
+  if (range.verseStart !== undefined) {
+    const verseEnd = range.verseEnd ?? range.verseStart;
+    const verseRange = verseEnd !== range.verseStart
+      ? `-${verseEnd}`
+      : "";
+    return `${book} ${range.chapterStart},${range.verseStart}${verseRange}`;
+  }
+  if (range.chapterStart !== range.chapterEnd) {
+    return `${book} ${range.chapterStart}-${range.chapterEnd}`;
+  }
+  return `${book} ${range.chapterStart}`;
+}
+
+function buildOverviewFilename(book: string, range: OverviewRange): string {
+  if (range.verseStart !== undefined) {
+    const verseEnd = range.verseEnd ?? range.verseStart;
+    const verseRange = verseEnd !== range.verseStart
+      ? `-${verseEnd}`
+      : "";
+    return `${book}_${range.chapterStart}_${range.verseStart}${verseRange}`;
+  }
+  if (range.chapterStart !== range.chapterEnd) {
+    return `${book}_${range.chapterStart}-${range.chapterEnd}`;
+  }
+  return `${book}_${range.chapterStart}`;
+}
 
 // ── Helper Functions ──────────────────────────────────────────────
 function buildLogosUrl(template: string, logoBook: string, chapter: number, verse: number): string {
@@ -287,7 +327,7 @@ class BibleVerseManager extends Plugin {
         new InputModal(
           this.app,
           "Create Bible chapter overview",
-          "e.g. Deut 20",
+          "e.g. Deut 20,14-18 or Deut 1-3",
           (input) => this.createChapterOverview(input)
         ).open(),
     });
@@ -304,6 +344,12 @@ class BibleVerseManager extends Plugin {
       id: "export-all-translations",
       name: "Export all translations",
       callback: () => this.runExportAll(),
+    });
+
+    this.addCommand({
+      id: "export-original-language-files",
+      name: "Export Original Language Files",
+      callback: () => this.runExportOriginalLanguageFiles(),
     });
 
     // Track modifications in fetchFolder (or versesFolder)
@@ -387,7 +433,11 @@ class BibleVerseManager extends Plugin {
     }
 
     try {
-      await this.ensureChapterOverview(book, chapter, bookFolder);
+      await this.ensureChapterOverview(
+        book,
+        { chapterStart: chapter, chapterEnd: chapter },
+        bookFolder
+      );
     } catch (error) {
       console.error("Bible Verse Plugin: chapter overview creation failed", error);
       const message = error instanceof Error ? error.message : String(error);
@@ -411,16 +461,16 @@ class BibleVerseManager extends Plugin {
   }
 
   async createChapterOverview(input: string): Promise<void> {
-    const match = input.trim().match(/^(\S+)\s+(\d+)$/);
+    const match = input.trim().match(/^(\S+)\s+(\d+)(?:-(\d+)|,(\d+)(?:-(\d+))?)?$/);
     if (!match) {
-      new Notice("Invalid format. Please use e.g. Deut 20.");
+      new Notice("Use a reference such as Deut 20, Deut 20,14-18, or Deut 1-3.");
       return;
     }
 
     const book = match[1];
-    const chapterText = match[2];
-    if (!book || !chapterText) {
-      new Notice("Invalid format. Please use e.g. Deut 20.");
+    const chapterStartText = match[2];
+    if (!book || !chapterStartText) {
+      new Notice("Use a reference such as Deut 20, Deut 20,14-18, or Deut 1-3.");
       return;
     }
 
@@ -430,11 +480,38 @@ class BibleVerseManager extends Plugin {
       return;
     }
 
-    const chapter = parseInt(chapterText, 10);
+    const chapterStart = parseInt(chapterStartText, 10);
+    const chapterEnd = match[3] ? parseInt(match[3], 10) : chapterStart;
+    const verseStart = match[4] ? parseInt(match[4], 10) : undefined;
+    const verseEnd = verseStart === undefined
+      ? undefined
+      : match[5]
+        ? parseInt(match[5], 10)
+        : verseStart;
+
+    if (
+      chapterStart < 1 ||
+      chapterEnd < chapterStart ||
+      (verseStart !== undefined && (
+        verseStart < 1 ||
+        verseEnd === undefined ||
+        verseEnd < verseStart
+      ))
+    ) {
+      new Notice("The chapter and verse range must be positive and in ascending order.");
+      return;
+    }
+
+    const range: OverviewRange = {
+      chapterStart,
+      chapterEnd,
+      verseStart,
+      verseEnd,
+    };
     const bookFolder = `${this.settings.versesFolder}/${String(info.nr).padStart(2, "0")}_${book}`;
     await this.ensureFolderExists(bookFolder);
-    const chapterPath = await this.ensureChapterOverview(book, chapter, bookFolder);
-    new Notice(`Chapter overview for ${book} ${chapter} is ready.`);
+    const chapterPath = await this.ensureChapterOverview(book, range, bookFolder);
+    new Notice(`Chapter overview for ${buildOverviewReference(book, range)} is ready.`);
 
     const file = this.app.vault.getAbstractFileByPath(chapterPath);
     if (file instanceof TFile) {
@@ -449,30 +526,30 @@ class BibleVerseManager extends Plugin {
 
   async ensureChapterOverview(
     book: string,
-    chapter: number,
+    range: OverviewRange,
     bookFolder: string
   ): Promise<string> {
-    const alias = `${book}_${chapter}`;
-    const viewName = `English translations ${book} ${chapter}`;
+    const ref = buildOverviewReference(book, range);
+    const viewName = `English translations ${ref}`;
     const baseFolder = path.posix.dirname(this.settings.versesFolder);
     const basePath = `${baseFolder === "." ? "" : `${baseFolder}/`}Bibelübersetzungen.base`;
-    const chapterPath = `${bookFolder}/${alias}.md`;
+    const chapterPath = `${bookFolder}/${buildOverviewFilename(book, range)}.md`;
 
     await this.ensureFolderExists(baseFolder === "." ? "" : baseFolder);
-    await this.ensureChapterBaseView(basePath, viewName, book, chapter, bookFolder);
+    await this.ensureChapterBaseView(basePath, viewName, book, range, bookFolder);
 
     if (!this.app.vault.getAbstractFileByPath(chapterPath)) {
-      const content = [
-        "---",
-        `aliases: [${JSON.stringify(alias)}]`,
-        `ref: ${book} ${chapter}`,
-        `book: ${book}`,
-        `chapter: ${chapter}`,
-        "---",
-        "",
-        `![[${basePath}#${viewName}]]`,
-        "",
-      ].join("\n");
+      const content = buildFrontmatter(this.settings.chapterOverviewTemplate, {
+        alias: ref,
+        ref,
+        book,
+        chapter: range.chapterStart,
+        chapter_end: range.chapterEnd,
+        verse_from: range.verseStart ?? "",
+        verse_to: range.verseEnd ?? "",
+        base_path: basePath,
+        view_name: viewName,
+      });
       await this.app.vault.create(chapterPath, content);
     }
 
@@ -483,7 +560,7 @@ class BibleVerseManager extends Plugin {
     basePath: string,
     viewName: string,
     book: string,
-    chapter: number,
+    range: OverviewRange,
     bookFolder: string
   ): Promise<void> {
     const existingFile = this.app.vault.getAbstractFileByPath(basePath);
@@ -513,19 +590,37 @@ class BibleVerseManager extends Plugin {
       view.name === viewName
     )) return;
 
+    const filters = [
+      `file.inFolder(${JSON.stringify(bookFolder)})`,
+      `book == ${JSON.stringify(book)}`,
+      'file.hasProperty("verse")',
+    ];
+    if (range.verseStart !== undefined) {
+      filters.push(
+        `chapter == ${range.chapterStart}`,
+        `verse >= ${range.verseStart}`,
+        `verse <= ${range.verseEnd ?? range.verseStart}`
+      );
+    } else if (range.chapterStart !== range.chapterEnd) {
+      filters.push(
+        `chapter >= ${range.chapterStart}`,
+        `chapter <= ${range.chapterEnd}`
+      );
+    } else {
+      filters.push(`chapter == ${range.chapterStart}`);
+    }
+
     views.push({
       type: "table",
       name: viewName,
       filters: {
-        and: [
-          `file.inFolder(${JSON.stringify(bookFolder)})`,
-          `book == ${JSON.stringify(book)}`,
-          `chapter == ${chapter}`,
-          'file.hasProperty("verse")',
-        ],
+        and: filters,
       },
       order: ["ref", "trans_en", "file.links", "file.backlinks"],
-      sort: [{ property: "verse", direction: "ASC" }],
+      sort: [
+        { property: "chapter", direction: "ASC" },
+        { property: "verse", direction: "ASC" },
+      ],
       rowHeight: "medium",
     });
     baseData.views = views;
@@ -571,6 +666,16 @@ class BibleVerseManager extends Plugin {
     await this.exportFiles(toExport);
   }
 
+  async runExportOriginalLanguageFiles(): Promise<void> {
+    if (!this.settings.exportPath) {
+      new Notice("Please set the LaTeX export path in settings first.");
+      return;
+    }
+
+    const toExport = this.getAllFilesToExport();
+    await this.exportFiles(toExport, "original_", false);
+  }
+
   async runExportChanged(changedPaths: string[]): Promise<void> {
     const allFiles = this.getAllFilesToExport();
 
@@ -602,7 +707,11 @@ class BibleVerseManager extends Plugin {
     return getAllMarkdownFiles(scanPath);
   }
 
-  async exportFiles(toExport: string[]): Promise<void> {
+  async exportFiles(
+    toExport: string[],
+    fieldPrefix = "trans_",
+    clearChangeLog = true
+  ): Promise<void> {
     const exportDir = this.settings.exportPath;
 
     if (!fs.existsSync(exportDir)) {
@@ -616,18 +725,19 @@ class BibleVerseManager extends Plugin {
       const fileBasename = path.basename(filePath, ".md");
       const baseName = buildExportBasename(frontmatter, fileBasename);
 
-      // Export all trans_ fields
+      // Export all fields with the selected prefix
       for (const [key, value] of Object.entries(frontmatter)) {
-        if (!key.startsWith("trans_") || !value) continue;
-        const suffix = key.slice("trans_".length); // e.g. "de", "lxx_de", "lu17"
+        if (!key.startsWith(fieldPrefix) || !value) continue;
+        const suffix = key.slice(fieldPrefix.length);
         const texFilename = `${baseName}_${suffix}.tex`;
         fs.writeFileSync(path.join(exportDir, texFilename), value, "utf8");
         exported++;
       }
     }
 
-    // Clear log after successful export
-    await this.saveLog({});
+    if (clearChangeLog) {
+      await this.saveLog({});
+    }
     new Notice(`${exported} file(s) exported.`);
   }
 
@@ -655,6 +765,9 @@ class BibleVerseManager extends Plugin {
       DEFAULT_SETTINGS,
       await this.loadData()
     );
+    if (!this.settings.yamlTemplate.includes("FROM [[]]")) {
+      this.settings.yamlTemplate = `${this.settings.yamlTemplate.trimEnd()}\n\n${VERSE_BACKLINKS_SECTION}\n`;
+    }
   }
 
   async saveSettings(): Promise<void> {

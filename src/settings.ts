@@ -5,8 +5,18 @@ export interface BibleVerseManagerSettings {
   exportPath: string;
   logosUrl: string;
   yamlTemplate: string;
+  chapterOverviewTemplate: string;
   fetchFolder?: string;
 }
+
+export const VERSE_BACKLINKS_SECTION = [
+  "## Backlinks",
+  "",
+  "```dataview",
+  "LIST",
+  "FROM [[]]",
+  "```",
+].join("\n");
 
 export const DEFAULT_SETTINGS: BibleVerseManagerSettings = {
   versesFolder: "Translations/Bible Verses",
@@ -21,7 +31,22 @@ chapter: {chapter}
 verse: {verse}
 logos: "{logos_url}"
 trans_de: ""
----`,
+---
+
+${VERSE_BACKLINKS_SECTION}
+`,
+  chapterOverviewTemplate: `---
+aliases: ["{alias}"]
+ref: "{ref}"
+book: {book}
+chapter: {chapter}
+chapter_end: {chapter_end}
+verse_from: {verse_from}
+verse_to: {verse_to}
+---
+
+![[{base_path}#{view_name}]]
+`,
 };
 
 export class BibleVerseManagerSettingTab extends PluginSettingTab {
@@ -83,11 +108,11 @@ export class BibleVerseManagerSettingTab extends PluginSettingTab {
           })
       );
 
-    // ── YAML template ──────────────────────────────────────────────
+    // ── Verse note template ────────────────────────────────────────
     new Setting(containerEl)
-      .setName("YAML frontmatter template")
+      .setName("Bible verse note template")
       .setDesc(
-        "Template for the frontmatter of each verse note. " +
+        "Template for each verse note, including its frontmatter and backlinks list. " +
         "Available placeholders: {ref}, {book}, {kanon_nr}, {chapter}, {verse}, {logos_url}."
       );
 
@@ -105,6 +130,30 @@ export class BibleVerseManagerSettingTab extends PluginSettingTab {
 
     textarea.addEventListener("input", async () => {
       this.plugin.settings.yamlTemplate = textarea.value;
+      await this.plugin.saveSettings();
+    });
+
+    new Setting(containerEl)
+      .setName("Chapter overview template")
+      .setDesc(
+        "Template for chapter and range overview notes. " +
+        "Placeholders: {alias}, {ref}, {book}, {chapter}, {chapter_end}, " +
+        "{verse_from}, {verse_to}, {base_path}, {view_name}."
+      );
+
+    const overviewTextareaWrapper = containerEl.createDiv();
+    overviewTextareaWrapper.style.cssText = "padding: 0 0 1rem 0";
+
+    const overviewTextarea = overviewTextareaWrapper.createEl("textarea");
+    overviewTextarea.value = this.plugin.settings.chapterOverviewTemplate;
+    overviewTextarea.style.cssText =
+      "width: 100%; height: 220px; font-family: var(--font-monospace); " +
+      "font-size: 13px; padding: 8px; resize: vertical; " +
+      "background: var(--background-primary); color: var(--text-normal); " +
+      "border: 1px solid var(--background-modifier-border); border-radius: 4px";
+
+    overviewTextarea.addEventListener("input", async () => {
+      this.plugin.settings.chapterOverviewTemplate = overviewTextarea.value;
       await this.plugin.saveSettings();
     });
 
@@ -127,7 +176,7 @@ export class BibleVerseManagerSettingTab extends PluginSettingTab {
 	new Setting(containerEl)
 	.setName("Fetch translations from")
 	.setDesc(
-		"Folder in your vault that will be scanned for notes with trans_ fields during export. " +
+		"Folder in your vault that will be scanned for trans_ and original_ fields during export. " +
 		"Defaults to the verses folder, but can be set to a broader folder to include " +
 		"other sources such as rabbinic texts or Dead Sea Scrolls."
 	)

@@ -9,13 +9,19 @@ This command adds bible verse notes for a range of verses and sorts them into a
 folder specified in the settings. For this, the template with `YAML` header from
 the settings is used. The matching chapter overview is created automatically if
 it does not exist yet.
+The verse-note template includes a Dataview query for backlinks; Dataview must be
+enabled for that list to render.
 
 ### Chapter overviews
 Use **Create Bible chapter overview** with a reference such as `Deut 20` to
 create a chapter overview manually. The overview is saved alongside the verse
-notes as `Deut_20.md`, with the alias `Deut_20`. It embeds a chapter-specific
-view from `Translations/Bibelübersetzungen.base`, showing `ref`, `trans_en`,
-file links, and backlinks. The plugin adds views to the shared Base without
+notes as `Deut_20.md`, with the alias `Deut 20`. The command also accepts
+verse ranges such as `Deut 20,14-18` (saved as `Deut_20_14-18.md`) and chapter
+ranges such as `Deut 1-3` (saved as `Deut_1-3.md`).
+
+Overview notes use a separate template in settings and embed a matching view
+from `Translations/Bibelübersetzungen.base`, showing `ref`, `trans_en`, file
+links, and backlinks. The plugin adds views to the shared Base without
 replacing existing views, and it does not overwrite an existing overview note.
 
 ### Export 
@@ -36,6 +42,13 @@ trans_lu17: Am Anfang schuf Gott Himmel und Erde.
 ---
 ````
 creates two files, `gen1_1_de.tex` and `gen1_1_lu17.tex`.
+
+### Export original-language files
+**Export Original Language Files** exports non-empty properties whose names
+start with `original_` as `.tex` files to the configured LaTeX export folder.
+For example, `original_mt` on `Deut 20,14` creates `deut20_14_mt.tex`.
+It scans the same folder configured for translation exports and does not clear
+the translation change log.
 
 It is also possible to export other kinds of literature apart from the Bible.
 
