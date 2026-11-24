@@ -1,4 +1,4 @@
-import {App, Editor, MarkdownView, Modal, Notice, Plugin, parseYaml, PluginSettingTab, Setting} from 'obsidian';
+import {App, Editor, MarkdownView, Modal, Notice, Plugin, parseYaml, stringifyYaml, PluginSettingTab, Setting, TFile} from 'obsidian';
 import {DEFAULT_SETTINGS, BibleVerseManagerSettings, BibleVerseManagerSettingTab} from "./settings";
 import * as fs from 'fs';
 import * as path from 'path';
@@ -173,7 +173,7 @@ class InputModal extends Modal {
     app: App,
     private title: string,
     private placeholder: string,
-    private onSubmit: (value: string) => void
+    private onSubmit: (value: string) => void | Promise<void>
   ) {
     super(app);
   }
@@ -187,15 +187,24 @@ class InputModal extends Modal {
     input.placeholder = this.placeholder;
     input.style.cssText = "width: 100%; padding: 8px; font-size: 14px;";
 
+    const submit = () => {
+      const result = this.onSubmit(input.value);
+      if (result instanceof Promise) {
+        void result.catch((error: unknown) => {
+          console.error("Bible Verse Plugin: modal action failed", error);
+          const message = error instanceof Error ? error.message : String(error);
+          new Notice(`${this.title} failed: ${message}`);
+        });
+      }
+      this.close();
+    };
+
     const buttonContainer = contentEl.createDiv();
     buttonContainer.style.cssText = "margin-top: 10px; display: flex; gap: 10px;";
 
     const submitBtn = buttonContainer.createEl("button", { text: "Submit" });
     submitBtn.style.cssText = "flex: 1; padding: 8px;";
-    submitBtn.addEventListener("click", () => {
-      this.onSubmit(input.value);
-      this.close();
-    });
+    submitBtn.addEventListener("click", submit);
 
     const cancelBtn = buttonContainer.createEl("button", { text: "Cancel" });
     cancelBtn.style.cssText = "flex: 1; padding: 8px;";
@@ -204,8 +213,7 @@ class InputModal extends Modal {
     input.focus();
     input.addEventListener("keydown", (e: KeyboardEvent) => {
       if (e.key === "Enter") {
-        this.onSubmit(input.value);
-        this.close();
+        submit();
       }
     });
   }
@@ -272,6 +280,18 @@ class BibleVerseManager extends Plugin {
         ).open(),
     });
 
+    this.addCommand({
+      id: "create-bible-chapter-overview",
+      name: "Create Bible chapter overview",
+      callback: () =>
+        new InputModal(
+          this.app,
+          "Create Bible chapter overview",
+          "e.g. Deut 20",
+          (input) => this.createChapterOverview(input)
+        ).open(),
+    });
+
     // Command: Export translations
     this.addCommand({
       id: "export-translations",
@@ -306,9 +326,17 @@ class BibleVerseManager extends Plugin {
       return;
     }
 
-    const [, book, chap, verseFrom, verseTo] = match as RegExpMatchArray;
-    const chapter = parseInt(chap);
-    const from = parseInt(verseFrom);
+    const book = match[1];
+    const chap = match[2];
+    const verseFrom = match[3];
+    const verseTo = match[4];
+    if (!book || !chap || !verseFrom) {
+      new Notice("Invalid format. Please use e.g. Gen 1:1-12.");
+      return;
+    }
+
+    const chapter = parseInt(chap, 10);
+    const from = parseInt(verseFrom, 10);
     const to = verseTo ? parseInt(verseTo) : from;
     const info = CANON[book];
 
@@ -321,12 +349,7 @@ class BibleVerseManager extends Plugin {
     const nr = String(info.nr).padStart(2, "0");
     const bookFolder = `${this.settings.versesFolder}/${nr}_${book}`;
 
-    if (!this.app.vault.getAbstractFileByPath(this.settings.versesFolder)) {
-      await this.app.vault.createFolder(this.settings.versesFolder);
-    }
-    if (!this.app.vault.getAbstractFileByPath(bookFolder)) {
-      await this.app.vault.createFolder(bookFolder);
-    }
+    await this.ensureFolderExists(bookFolder);
 
     let created = 0;
     let firstVerseFilepath = "";
@@ -363,6 +386,13 @@ class BibleVerseManager extends Plugin {
       }
     }
 
+    try {
+      await this.ensureChapterOverview(book, chapter, bookFolder);
+    } catch (error) {
+      console.error("Bible Verse Plugin: chapter overview creation failed", error);
+      const message = error instanceof Error ? error.message : String(error);
+      new Notice(`Could not create chapter overview for ${book} ${chapter}: ${message}`);
+    }
     new Notice(`${created} verse note(s) created.`);
 
     // Open the first created verse in the current leaf (same tab)
@@ -376,6 +406,144 @@ class BibleVerseManager extends Plugin {
           // Fallback: open in new tab
           this.app.workspace.openLinkText(firstVerseFilepath, "", "tab");
         }
+      }
+    }
+  }
+
+  async createChapterOverview(input: string): Promise<void> {
+    const match = input.trim().match(/^(\S+)\s+(\d+)$/);
+    if (!match) {
+      new Notice("Invalid format. Please use e.g. Deut 20.");
+      return;
+    }
+
+    const book = match[1];
+    const chapterText = match[2];
+    if (!book || !chapterText) {
+      new Notice("Invalid format. Please use e.g. Deut 20.");
+      return;
+    }
+
+    const info = CANON[book];
+    if (!info) {
+      new Notice(`Book "${book}" not found in canon.`);
+      return;
+    }
+
+    const chapter = parseInt(chapterText, 10);
+    const bookFolder = `${this.settings.versesFolder}/${String(info.nr).padStart(2, "0")}_${book}`;
+    await this.ensureFolderExists(bookFolder);
+    const chapterPath = await this.ensureChapterOverview(book, chapter, bookFolder);
+    new Notice(`Chapter overview for ${book} ${chapter} is ready.`);
+
+    const file = this.app.vault.getAbstractFileByPath(chapterPath);
+    if (file instanceof TFile) {
+      const leaf = this.app.workspace.getMostRecentLeaf();
+      if (leaf) {
+        await leaf.openFile(file);
+      } else {
+        this.app.workspace.openLinkText(chapterPath, "", "tab");
+      }
+    }
+  }
+
+  async ensureChapterOverview(
+    book: string,
+    chapter: number,
+    bookFolder: string
+  ): Promise<string> {
+    const alias = `${book}_${chapter}`;
+    const viewName = `English translations ${book} ${chapter}`;
+    const baseFolder = path.posix.dirname(this.settings.versesFolder);
+    const basePath = `${baseFolder === "." ? "" : `${baseFolder}/`}Bibelübersetzungen.base`;
+    const chapterPath = `${bookFolder}/${alias}.md`;
+
+    await this.ensureFolderExists(baseFolder === "." ? "" : baseFolder);
+    await this.ensureChapterBaseView(basePath, viewName, book, chapter, bookFolder);
+
+    if (!this.app.vault.getAbstractFileByPath(chapterPath)) {
+      const content = [
+        "---",
+        `aliases: [${JSON.stringify(alias)}]`,
+        `ref: ${book} ${chapter}`,
+        `book: ${book}`,
+        `chapter: ${chapter}`,
+        "---",
+        "",
+        `![[${basePath}#${viewName}]]`,
+        "",
+      ].join("\n");
+      await this.app.vault.create(chapterPath, content);
+    }
+
+    return chapterPath;
+  }
+
+  async ensureChapterBaseView(
+    basePath: string,
+    viewName: string,
+    book: string,
+    chapter: number,
+    bookFolder: string
+  ): Promise<void> {
+    const existingFile = this.app.vault.getAbstractFileByPath(basePath);
+    let baseData: Record<string, unknown> = {};
+
+    if (existingFile) {
+      if (!(existingFile instanceof TFile)) {
+        throw new Error(`Cannot create chapter view: "${basePath}" is not a file.`);
+      }
+
+      const parsed = parseYaml(await this.app.vault.read(existingFile));
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error(`Cannot add chapter view: "${basePath}" does not contain a valid Bases definition.`);
+      }
+      baseData = parsed as Record<string, unknown>;
+    }
+
+    const existingViews = baseData.views;
+    if (existingViews !== undefined && !Array.isArray(existingViews)) {
+      throw new Error(`Cannot add chapter view: "${basePath}" has an invalid views list.`);
+    }
+    const views = (existingViews ?? []) as unknown[];
+    if (views.some((view) =>
+      view !== null &&
+      typeof view === "object" &&
+      "name" in view &&
+      view.name === viewName
+    )) return;
+
+    views.push({
+      type: "table",
+      name: viewName,
+      filters: {
+        and: [
+          `file.inFolder(${JSON.stringify(bookFolder)})`,
+          `book == ${JSON.stringify(book)}`,
+          `chapter == ${chapter}`,
+          'file.hasProperty("verse")',
+        ],
+      },
+      order: ["ref", "trans_en", "file.links", "file.backlinks"],
+      sort: [{ property: "verse", direction: "ASC" }],
+      rowHeight: "medium",
+    });
+    baseData.views = views;
+
+    const content = stringifyYaml(baseData);
+    if (existingFile instanceof TFile) {
+      await this.app.vault.modify(existingFile, content);
+    } else {
+      await this.app.vault.create(basePath, content);
+    }
+  }
+
+  async ensureFolderExists(folderPath: string): Promise<void> {
+    let currentPath = "";
+    for (const segment of folderPath.split("/").filter(Boolean)) {
+      currentPath = currentPath ? `${currentPath}/${segment}` : segment;
+      if (!this.app.vault.getAbstractFileByPath(currentPath)) {
+        await this.app.vault.createFolder(currentPath);
       }
     }
   }

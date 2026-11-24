@@ -9,7 +9,7 @@ export interface BibleVerseManagerSettings {
 }
 
 export const DEFAULT_SETTINGS: BibleVerseManagerSettings = {
-  versesFolder: "Bible Verses",
+  versesFolder: "Translations/Bible Verses",
   exportPath: "",
   logosUrl: "https://ref.ly/{book}{chapter}.{verse}",
   yamlTemplate: `---

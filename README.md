@@ -7,7 +7,16 @@ This tool manages bible verses for translations in Obsidian and exports them to
 ### Add Bible Verse Notes
 This command adds bible verse notes for a range of verses and sorts them into a
 folder specified in the settings. For this, the template with `YAML` header from
-the settings is used. 
+the settings is used. The matching chapter overview is created automatically if
+it does not exist yet.
+
+### Chapter overviews
+Use **Create Bible chapter overview** with a reference such as `Deut 20` to
+create a chapter overview manually. The overview is saved alongside the verse
+notes as `Deut_20.md`, with the alias `Deut_20`. It embeds a chapter-specific
+view from `Translations/Bibelübersetzungen.base`, showing `ref`, `trans_en`,
+file links, and backlinks. The plugin adds views to the shared Base without
+replacing existing views, and it does not overwrite an existing overview note.
 
 ### Export 
 This command exports all edited translations, that is, those `YAML` fields that begin
