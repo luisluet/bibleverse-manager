@@ -3,6 +3,12 @@
 This tool manages bible verses for translations in Obsidian and exports them to
 `.tex` to a specified path outside the vault.
 
+## Development
+
+Install dependencies with `npm ci`. Use `npm run dev` to watch and rebuild the
+plugin during development, or `npm run build` to create the production
+`main.js` bundle. Run `npm run lint` to check the TypeScript source.
+
 ## Usage
 ### Add Bible Verse Notes
 This command adds bible verse notes for a range of verses and sorts them into a
