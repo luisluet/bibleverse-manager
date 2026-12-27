@@ -4,6 +4,7 @@ export interface BibleVerseManagerSettings {
   versesFolder: string;
   exportPath: string;
   logosUrl: string;
+  logosUrlNewTestament: string;
   yamlTemplate: string;
   chapterOverviewTemplate: string;
   fetchFolder?: string;
@@ -22,6 +23,7 @@ export const DEFAULT_SETTINGS: BibleVerseManagerSettings = {
   versesFolder: "Translations/Bible Verses",
   exportPath: "",
   logosUrl: "https://ref.ly/{book}{chapter}.{verse}",
+  logosUrlNewTestament: "https://ref.ly/{book}{chapter}.{verse}",
   yamlTemplate: `---
 aliases: ["{ref}"]
 ref: {ref}
@@ -33,7 +35,7 @@ logos: "{logos_url}"
 trans_de: ""
 ---
 
-${VERSE_BACKLINKS_SECTION}
+
 `,
   chapterOverviewTemplate: `---
 aliases: ["{alias}"]
@@ -92,9 +94,9 @@ export class BibleVerseManagerSettingTab extends PluginSettingTab {
 
     // ── Logos URL ──────────────────────────────────────────────────
     new Setting(containerEl)
-      .setName("Logos URL template")
+      .setName("Logos link template (old testament)")
       .setDesc(
-        "URL template for opening a verse in Logos. " +
+        "URL template for opening an Old Testament verse in Logos. " +
         "Available placeholders: {book}, {chapter}, {verse}. " +
         "Example result: https://ref.ly/Gen1.1"
       )
@@ -104,6 +106,22 @@ export class BibleVerseManagerSettingTab extends PluginSettingTab {
           .setValue(this.plugin.settings.logosUrl)
           .onChange(async (value) => {
             this.plugin.settings.logosUrl = value.trim();
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("Logos link template (new testament)")
+      .setDesc(
+        "URL template for opening a New Testament verse in Logos. " +
+        "Available placeholders: {book}, {chapter}, {verse}."
+      )
+      .addText((text) =>
+        text
+          .setPlaceholder("https://ref.ly/{book}{chapter}.{verse}")
+          .setValue(this.plugin.settings.logosUrlNewTestament)
+          .onChange(async (value) => {
+            this.plugin.settings.logosUrlNewTestament = value.trim();
             await this.plugin.saveSettings();
           })
       );

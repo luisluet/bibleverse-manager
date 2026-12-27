@@ -23,12 +23,18 @@ Use **Create Bible chapter overview** with a reference such as `Deut 20` to
 create a chapter overview manually. The overview is saved alongside the verse
 notes as `Deut_20.md`, with the alias `Deut 20`. The command also accepts
 verse ranges such as `Deut 20:14-18` (saved as `Deut_20_14-18.md`) and chapter
-ranges such as `Deut 1-3` (saved as `Deut_1-3.md`).
+ranges such as `Deut 1-3` (saved as `Deut_01-03.md`). Single-digit chapter and
+verse numbers in overview filenames are zero-padded, e.g. `John 1:1-18` becomes
+`John_01_01-18.md`.
 
 Overview notes use a separate template in settings and embed a matching view
 from `Translations/Bibelübersetzungen.base`, showing `ref`, `trans_en`, file
 links, and backlinks. The plugin adds views to the shared Base without
 replacing existing views, and it does not overwrite an existing overview note.
+
+Logos URL templates can be configured separately for the Old and New Testaments.
+Existing configurations without a New Testament template continue using their
+current Logos URL for both.
 
 ### Export 
 This command exports all edited translations, that is, those `YAML` fields that begin

@@ -118,14 +118,14 @@ function buildOverviewFilename(book: string, range: OverviewRange): string {
   if (range.verseStart !== undefined) {
     const verseEnd = range.verseEnd ?? range.verseStart;
     const verseRange = verseEnd !== range.verseStart
-      ? `-${verseEnd}`
+      ? `-${String(verseEnd).padStart(2, "0")}`
       : "";
-    return `${book}_${range.chapterStart}_${range.verseStart}${verseRange}`;
+    return `${book}_${String(range.chapterStart).padStart(2, "0")}_${String(range.verseStart).padStart(2, "0")}${verseRange}`;
   }
   if (range.chapterStart !== range.chapterEnd) {
-    return `${book}_${range.chapterStart}-${range.chapterEnd}`;
+    return `${book}_${String(range.chapterStart).padStart(2, "0")}-${String(range.chapterEnd).padStart(2, "0")}`;
   }
-  return `${book}_${range.chapterStart}`;
+  return `${book}_${String(range.chapterStart).padStart(2, "0")}`;
 }
 
 // ── Helper Functions ──────────────────────────────────────────────
@@ -409,7 +409,9 @@ class BibleVerseManager extends Plugin {
 
       const ref = `${book} ${chapter},${verse}`;
       const logosUrl = buildLogosUrl(
-        this.settings.logosUrl,
+        info.testament === "NT"
+          ? this.settings.logosUrlNewTestament
+          : this.settings.logosUrl,
         info.logos,
         chapter,
         verse
@@ -760,11 +762,15 @@ class BibleVerseManager extends Plugin {
 
   // ── Settings ───────────────────────────────────────────────────
   async loadSettings(): Promise<void> {
+    const data = await this.loadData();
     this.settings = Object.assign(
       {},
       DEFAULT_SETTINGS,
-      await this.loadData()
+      data
     );
+    if (!Object.prototype.hasOwnProperty.call(data, "logosUrlNewTestament")) {
+      this.settings.logosUrlNewTestament = this.settings.logosUrl;
+    }
     if (!this.settings.yamlTemplate.includes("FROM [[]]")) {
       this.settings.yamlTemplate = `${this.settings.yamlTemplate.trimEnd()}\n\n${VERSE_BACKLINKS_SECTION}\n`;
     }
